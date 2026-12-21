@@ -27,15 +27,47 @@ jobs:
           cp icon-only.png splash.png splash-dark.png assets/ || true
       - name: Add Android
         run: npx cap add android
+      - name: Patch manifest for text-to-speech
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>\n    <application|' $M
+      - name: Configure release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "Secret KEYSTORE_B64 is missing"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          cat >> android/app/build.gradle <<'GRADLE'
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.keystore")
+                      storePassword System.getenv("KS_PASS")
+                      keyAlias "dictationpark"
+                      keyPassword System.getenv("KS_PASS")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
       - name: Generate icons
         run: |
           if [ -f assets/icon-only.png ]; then npx capacitor-assets generate --android; fi
       - name: Sync
         run: npx cap sync android
-      - name: Build APK
-        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Build signed release
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: cd android && chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
         timeout-minutes: 20
       - uses: actions/upload-artifact@v4
         with:
-          name: dictation-park-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: dictation-park-release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
