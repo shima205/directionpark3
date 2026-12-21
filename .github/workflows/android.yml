@@ -36,7 +36,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           test -n "$KEYSTORE_B64" || { echo "Secret KEYSTORE_B64 is missing"; exit 1; }
-          echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > android/app/release.keystore || { echo "KEYSTORE_B64 is not valid base64: recopy the whole value from keystore-b64.txt"; exit 1; }
+          keytool -list -keystore android/app/release.keystore -storepass "${{ secrets.KS_PASS }}" > /dev/null || { echo "Keystore is damaged or KS_PASS is wrong"; exit 1; }
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
           cat >> android/app/build.gradle <<'GRADLE'
           android {
